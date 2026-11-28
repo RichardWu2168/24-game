@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       deploy:
-        description: 'Deploy the checked main commit to the Java Azure F1 app'
+        description: 'Deploy the checked main commit to the existing Java Azure app'
         required: true
         type: boolean
         default: false
@@ -97,7 +97,7 @@ jobs:
           retention-days: 14
 
   deploy:
-    name: Migrate Neon and deploy Java to Azure F1
+    name: Migrate Neon and deploy Java to Azure
     needs: build-and-test
     if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -166,15 +166,10 @@ jobs:
           tenant-id: ${{ vars.AZURE_JAVA_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_JAVA_SUBSCRIPTION_ID }}
 
-      - name: Verify the existing Java 25 app and free plan before migrating
+      - name: Verify the existing Java 25 app before migrating
         id: target
         run: |
-          plan_id=$(az webapp show --name "$AZURE_JAVA_WEBAPP_NAME" --resource-group "$AZURE_JAVA_RESOURCE_GROUP" --query serverFarmId --output tsv)
-          sku=$(az appservice plan show --ids "$plan_id" --query sku.name --output tsv)
-          if [[ "${sku^^}" != 'F1' ]]; then
-            echo '::error::The selected app is not on F1. This release requires the agreed free hosting tier.'
-            exit 1
-          fi
+          printf 'Azure target: subscription=%s resource-group=%s app=%s\n' "$AZURE_JAVA_SUBSCRIPTION_ID" "$AZURE_JAVA_RESOURCE_GROUP" "$AZURE_JAVA_WEBAPP_NAME"
 
           stack=$(az webapp config show --name "$AZURE_JAVA_WEBAPP_NAME" --resource-group "$AZURE_JAVA_RESOURCE_GROUP" --query '[linuxFxVersion,javaVersion,javaContainer]' --output json)
           JAVA_STACK="$stack" python - <<'PY'
@@ -208,7 +203,7 @@ jobs:
             exit 1
           fi
           printf 'base_url=https://%s\n' "$hostname" >> "$GITHUB_OUTPUT"
-          echo 'Verified Java SE 25 on F1 with the production profile.'
+          echo 'Verified Java SE 25 with the production profile.'
 
       - name: Install Java 25 for the controlled migration
         uses: actions/setup-java@v6
