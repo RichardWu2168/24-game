@@ -155,7 +155,9 @@ versioned migrations for future schema changes.
 Create a separately named App Service for Java in the existing Azure account.
 Select **Code**, **Java 25**, **Java SE**, and an **F1 Free** plan. Prefer Linux
 where the selected region/subscription offers F1. Check the final SKU and price
-before creating resources; the workflow does not create or upgrade plans.
+before creating resources. The workflow deploys to the existing app without
+creating or upgrading its plan. Plan selection is managed in Azure; the release
+workflow validates the Java runtime and production configuration.
 
 The executable JAR contains its HTTP server. Use the Java SE hosting model and
 let App Service launch the deployed JAR with its normal port configuration. The
@@ -185,8 +187,8 @@ monitoring resources are outside this free deployment setup.
 ### Configure the GitHub release identity
 
 The Java workflow uses Azure OpenID Connect (OIDC), not a publish-profile password.
-Create or configure the Azure identity with access to the Java application and
-read access to its App Service plan. It does not need access to the .NET database.
+Create or configure the Azure identity with access to the Java application.
+It does not need access to the .NET database or a separate App Service plan lookup.
 
 Create the GitHub environment **`java-production`**, with deployment branches
 restricted to `main`. Configure the Azure federated credential for:
