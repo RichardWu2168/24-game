@@ -199,9 +199,11 @@ jobs:
               raise SystemExit('The selected Azure app must use the Java SE 25 stack.')
           PY
 
-          settings=$(az webapp config appsettings list --name "$AZURE_JAVA_WEBAPP_NAME" --resource-group "$AZURE_JAVA_RESOURCE_GROUP" --query "{profile: [?name=='SPRING_PROFILES_ACTIVE'].value | [0], names: [?value != '' && value != null].name}" --output json)
+          settings=$(az webapp config appsettings list --name "$AZURE_JAVA_WEBAPP_NAME" --resource-group "$AZURE_JAVA_RESOURCE_GROUP" --query "{profile: [?name=='SPRING_PROFILES_ACTIVE'].value | [0], origins: [?name=='MATH24_ALLOWED_ORIGINS'].value | [0], names: [?value != '' && value != null].name}" --output json)
           APP_SETTINGS="$settings" python - <<'PY'
           import json, os
+          from urllib.parse import urlsplit
+
           settings = json.loads(os.environ['APP_SETTINGS'])
           if settings['profile'] != 'prod':
               raise SystemExit('Set SPRING_PROFILES_ACTIVE=prod on the Java Azure app first.')
@@ -209,6 +211,20 @@ jobs:
           missing = sorted(required.difference(settings['names']))
           if missing:
               raise SystemExit('Configure the Java Azure app settings first: ' + ', '.join(missing))
+
+          origins = [value.strip() for value in settings['origins'].split(',') if value.strip()]
+          try:
+              if not origins:
+                  raise ValueError
+              for origin in origins:
+                  parsed = urlsplit(origin)
+                  if (not origin.startswith(('https://', 'http://')) or not parsed.hostname
+                          or parsed.username is not None or parsed.path
+                          or any(char in origin for char in '?#*"\'')
+                          or any(char.isspace() for char in origin)):
+                      raise ValueError
+          except ValueError:
+              raise SystemExit('Set MATH24_ALLOWED_ORIGINS to exact origins such as https://your-project.vercel.app (no path or trailing slash).')
           PY
 
           echo 'Verified Java SE 25 with the production profile.'
