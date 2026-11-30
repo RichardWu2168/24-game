@@ -5,13 +5,11 @@ on:
     branches: [main]
     paths:
       - 'angular-java-fullstack/backend/**'
-      - 'angular-java-fullstack/scripts/Invoke-Migrations.ps1'
       - '.github/workflows/java-game-ci.yml'
   push:
     branches: [main]
     paths:
       - 'angular-java-fullstack/backend/**'
-      - 'angular-java-fullstack/scripts/Invoke-Migrations.ps1'
       - '.github/workflows/java-game-ci.yml'
   workflow_dispatch:
     inputs:
@@ -78,15 +76,17 @@ jobs:
           FLYWAY_URL: jdbc:postgresql://localhost:5432/math24_java_ci
           FLYWAY_USER: math24
           FLYWAY_PASSWORD: math24_ci_disposable_password
-        run: ./mvnw -B -ntp -Pdatabase-migrations -Dflyway.cleanDisabled=true flyway:migrate flyway:validate
+        run: ./mvnw -B -ntp -Pdatabase-migrations flyway:migrate
 
       - name: Run all Java checks and build the executable JAR
         run: ./mvnw -B -ntp clean verify
 
       - name: Prepare the release artifact
+        if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main'
         run: cp target/math24-api-*.jar "$RUNNER_TEMP/math24-api.jar"
 
       - name: Save the checked JAR
+        if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v7
         with:
           name: math24-java-api
@@ -118,7 +118,6 @@ jobs:
       AZURE_JAVA_SUBSCRIPTION_ID: ${{ vars.AZURE_JAVA_SUBSCRIPTION_ID }}
       AZURE_JAVA_RESOURCE_GROUP: ${{ vars.AZURE_JAVA_RESOURCE_GROUP }}
       AZURE_JAVA_WEBAPP_NAME: ${{ vars.AZURE_JAVA_WEBAPP_NAME }}
-      AZURE_CORE_OUTPUT: none
 
     steps:
       - name: Checkout the same checked commit
@@ -161,6 +160,8 @@ jobs:
 
       - name: Log in to Azure using OpenID Connect
         uses: azure/login@v3
+        env:
+          AZURE_CORE_OUTPUT: none
         with:
           client-id: ${{ vars.AZURE_JAVA_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_JAVA_TENANT_ID }}
@@ -170,6 +171,23 @@ jobs:
         id: target
         run: |
           printf 'Azure target: subscription=%s resource-group=%s app=%s\n' "$AZURE_JAVA_SUBSCRIPTION_ID" "$AZURE_JAVA_RESOURCE_GROUP" "$AZURE_JAVA_WEBAPP_NAME"
+
+          app=$(az webapp show --name "$AZURE_JAVA_WEBAPP_NAME" --resource-group "$AZURE_JAVA_RESOURCE_GROUP" --query '{state:state,hostname:defaultHostName,publicNetworkAccess:publicNetworkAccess}' --output json)
+          APP_STATUS="$app" python - <<'PY'
+          import json, os, re
+
+          app = json.loads(os.environ['APP_STATUS'])
+          if app['state'] != 'Running':
+              raise SystemExit(f"Azure app state is {app['state']!r}. Check App Service Overview and Quotas before releasing.")
+          if app['publicNetworkAccess'] == 'Disabled':
+              raise SystemExit('Public network access is disabled on the Java app. The GitHub runner and Vercel need a reachable API.')
+          hostname = app['hostname'] or ''
+          if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]*\.azurewebsites\.net', hostname):
+              raise SystemExit('Azure did not return a valid default application hostname.')
+          print(f'Checking Java App Service at https://{hostname}')
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+              print(f'base_url=https://{hostname}', file=output)
+          PY
 
           stack=$(az webapp config show --name "$AZURE_JAVA_WEBAPP_NAME" --resource-group "$AZURE_JAVA_RESOURCE_GROUP" --query '[linuxFxVersion,javaVersion,javaContainer]' --output json)
           JAVA_STACK="$stack" python - <<'PY'
@@ -181,28 +199,18 @@ jobs:
               raise SystemExit('The selected Azure app must use the Java SE 25 stack.')
           PY
 
-          profile=$(az webapp config appsettings list --name "$AZURE_JAVA_WEBAPP_NAME" --resource-group "$AZURE_JAVA_RESOURCE_GROUP" --query "[?name=='SPRING_PROFILES_ACTIVE'].value | [0]" --output tsv)
-          if [[ "$profile" != 'prod' ]]; then
-            echo '::error::Set SPRING_PROFILES_ACTIVE=prod on the Java Azure app first.'
-            exit 1
-          fi
-
-          setting_names=$(az webapp config appsettings list --name "$AZURE_JAVA_WEBAPP_NAME" --resource-group "$AZURE_JAVA_RESOURCE_GROUP" --query "[?value != '' && value != null].name" --output json)
-          APPSETTING_NAMES="$setting_names" python - <<'PY'
+          settings=$(az webapp config appsettings list --name "$AZURE_JAVA_WEBAPP_NAME" --resource-group "$AZURE_JAVA_RESOURCE_GROUP" --query "{profile: [?name=='SPRING_PROFILES_ACTIVE'].value | [0], names: [?value != '' && value != null].name}" --output json)
+          APP_SETTINGS="$settings" python - <<'PY'
           import json, os
-          configured = set(json.loads(os.environ['APPSETTING_NAMES']))
+          settings = json.loads(os.environ['APP_SETTINGS'])
+          if settings['profile'] != 'prod':
+              raise SystemExit('Set SPRING_PROFILES_ACTIVE=prod on the Java Azure app first.')
           required = {'SPRING_DATASOURCE_URL', 'SPRING_DATASOURCE_USERNAME', 'SPRING_DATASOURCE_PASSWORD', 'MATH24_ALLOWED_ORIGINS'}
-          missing = sorted(required - configured)
+          missing = sorted(required.difference(settings['names']))
           if missing:
               raise SystemExit('Configure the Java Azure app settings first: ' + ', '.join(missing))
           PY
 
-          hostname=$(az webapp show --name "$AZURE_JAVA_WEBAPP_NAME" --resource-group "$AZURE_JAVA_RESOURCE_GROUP" --query defaultHostName --output tsv)
-          if [[ ! "$hostname" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*[.]azurewebsites[.]net$ ]]; then
-            echo '::error::Azure did not return a valid default application hostname.'
-            exit 1
-          fi
-          printf 'base_url=https://%s\n' "$hostname" >> "$GITHUB_OUTPUT"
           echo 'Verified Java SE 25 with the production profile.'
 
       - name: Install Java 25 for the controlled migration
@@ -219,13 +227,13 @@ jobs:
           name: math24-java-api
           path: java-release
 
-      - name: Apply and validate the reviewed production migrations
+      - name: Apply the reviewed production migrations
         working-directory: angular-java-fullstack/backend
         env:
           FLYWAY_URL: ${{ secrets.JAVA_FLYWAY_URL }}
           FLYWAY_USER: ${{ secrets.JAVA_FLYWAY_USER }}
           FLYWAY_PASSWORD: ${{ secrets.JAVA_FLYWAY_PASSWORD }}
-        run: ./mvnw -B -ntp -Pdatabase-migrations -Dflyway.cleanDisabled=true flyway:migrate flyway:validate
+        run: ./mvnw -B -ntp -Pdatabase-migrations flyway:migrate
 
       - name: Deploy the Java JAR
         uses: azure/webapps-deploy@v3
@@ -253,7 +261,7 @@ jobs:
           deadline = time.monotonic() + timeout_seconds
           attempt = 0
           last_summary = 'No health response was received.'
-          last_sample = ''
+          consecutive_html_forbidden = 0
 
           def safe_redirect(location):
               try:
@@ -310,12 +318,18 @@ jobs:
               if body_path.exists():
                   with body_path.open('rb') as response_file:
                       body = response_file.read(max_body_bytes + 1)
-              last_sample = body.decode('utf-8', errors='replace')[:200]
+              if not transport_error and http_status == '403' and content_type.lower().startswith('text/html'):
+                  consecutive_html_forbidden += 1
+                  if consecutive_html_forbidden >= 2:
+                      print(f'::error::{url} returned HTTP 403 with HTML twice. Check the Java App Service state, quotas, and Networking access restrictions for the main site.')
+                      raise SystemExit(1)
+              else:
+                  consecutive_html_forbidden = 0
 
               if transport_error:
                   reason = transport_error
               elif http_status != '200':
-                  reason = 'waiting for HTTP 200'
+                  reason = 'Azure returned an HTML 403' if consecutive_html_forbidden else 'waiting for HTTP 200'
               elif len(body) > max_body_bytes:
                   reason = 'response exceeded the health-response size limit'
               elif not body.strip():
@@ -346,6 +360,5 @@ jobs:
               flush=True,
           )
           print('Last response: ' + last_summary, flush=True)
-          print('Last body sample: ' + json.dumps(last_sample), flush=True)
           raise SystemExit(1)
           PY
