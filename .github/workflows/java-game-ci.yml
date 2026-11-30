@@ -258,123 +258,41 @@ jobs:
           package: java-release/math24-api.jar
 
       - name: Check the deployed API health
-        timeout-minutes: 6
+        timeout-minutes: 4
         env:
           API_BASE_URL: ${{ steps.target.outputs.base_url }}
         run: |
-          python - <<'PY'
-          import json
-          import os
-          import subprocess
-          import time
-          from pathlib import Path
-          from urllib.parse import urlsplit, urlunsplit
+          url="$API_BASE_URL/actuator/health"
+          body=$(mktemp)
+          trap 'rm -f "$body"' EXIT
+          previous_html_403=false
 
-          timeout_seconds = 180
-          max_body_bytes = 65536
-          url = os.environ['API_BASE_URL'].rstrip('/') + '/actuator/health'
-          body_path = Path(os.environ['RUNNER_TEMP']) / 'math24-health.json'
-          deadline = time.monotonic() + timeout_seconds
-          attempt = 0
-          last_summary = 'No health response was received.'
-          consecutive_html_forbidden = 0
+          for attempt in {1..12}; do
+            if response=$(curl --silent --show-error --max-time 10 --max-filesize 65536 \
+                --header 'Accept: application/json' --output "$body" \
+                --write-out '%{http_code} %{content_type}' "$url"); then
+              if [[ "$response" == '200 '* ]] && jq -es 'length == 1 and .[0].status == "UP"' "$body" >/dev/null 2>&1; then
+                echo 'The deployed API and its database report UP.'
+                exit 0
+              fi
+              echo "Attempt $attempt: HTTP $response"
+              if [[ "$response" == '403 text/html'* ]]; then
+                if [[ "$previous_html_403" == true ]]; then
+                  echo "::error::$url returned two HTML 403 responses. Check Azure runtime status, quotas, and access restrictions."
+                  exit 1
+                fi
+                previous_html_403=true
+              else
+                previous_html_403=false
+              fi
+            else
+              previous_html_403=false
+              echo "Attempt $attempt: health request failed."
+            fi
+            if [[ "$attempt" -lt 12 ]]; then
+              sleep 5
+            fi
+          done
 
-          def safe_redirect(location):
-              try:
-                  parsed = urlsplit(location)
-                  host = parsed.hostname
-                  if not host or parsed.scheme not in ('http', 'https'):
-                      return '[unrecognized redirect]'
-                  if ':' in host:
-                      host = f'[{host}]'
-                  if parsed.port is not None:
-                      host += f':{parsed.port}'
-                  return urlunsplit((parsed.scheme, host, parsed.path, '', ''))[:200]
-              except ValueError:
-                  return '[unrecognized redirect]'
-
-          print(f'Waiting up to {timeout_seconds} seconds for the deployed API to report UP.', flush=True)
-          while True:
-              remaining = deadline - time.monotonic()
-              if remaining <= 0:
-                  break
-              attempt += 1
-              request_timeout = min(30.0, remaining)
-              body_path.unlink(missing_ok=True)
-              command = [
-                  'curl', '--silent', '--show-error',
-                  '--connect-timeout', f'{min(10.0, request_timeout):.3f}',
-                  '--max-time', f'{request_timeout:.3f}',
-                  '--max-filesize', str(max_body_bytes),
-                  '--header', 'Accept: application/json',
-                  '--output', str(body_path),
-                  '--write-out', '%{http_code}\n%{content_type}\n%{redirect_url}',
-                  url,
-              ]
-              transport_error = ''
-              try:
-                  result = subprocess.run(
-                      command, capture_output=True, text=True, encoding='utf-8',
-                      errors='replace', timeout=min(request_timeout + 1.0, remaining),
-                  )
-                  metadata = result.stdout
-                  if result.returncode != 0:
-                      transport_error = f'curl exited with code {result.returncode}'
-              except subprocess.TimeoutExpired as error:
-                  metadata = error.stdout or ''
-                  if isinstance(metadata, bytes):
-                      metadata = metadata.decode('utf-8', errors='replace')
-                  transport_error = 'request exceeded its time limit'
-
-              fields = metadata.split('\n', 2)
-              http_status = fields[0] if len(fields[0]) == 3 and fields[0].isdigit() else 'unknown'
-              content_type = fields[1] if len(fields) > 1 else ''
-              redirect = fields[2].strip() if len(fields) > 2 else ''
-              body = b''
-              if body_path.exists():
-                  with body_path.open('rb') as response_file:
-                      body = response_file.read(max_body_bytes + 1)
-              if not transport_error and http_status == '403' and content_type.lower().startswith('text/html'):
-                  consecutive_html_forbidden += 1
-                  if consecutive_html_forbidden >= 2:
-                      print(f'::error::{url} returned HTTP 403 with HTML twice. Check the Java App Service state, quotas, and Networking access restrictions for the main site.')
-                      raise SystemExit(1)
-              else:
-                  consecutive_html_forbidden = 0
-
-              if transport_error:
-                  reason = transport_error
-              elif http_status != '200':
-                  reason = 'Azure returned an HTML 403' if consecutive_html_forbidden else 'waiting for HTTP 200'
-              elif len(body) > max_body_bytes:
-                  reason = 'response exceeded the health-response size limit'
-              elif not body.strip():
-                  reason = 'empty response body'
-              else:
-                  try:
-                      response = json.loads(body)
-                  except (ValueError, UnicodeError):
-                      reason = 'response body is not valid JSON'
-                  else:
-                      if isinstance(response, dict) and response.get('status') == 'UP':
-                          print('The deployed API and its database report UP.', flush=True)
-                          raise SystemExit(0)
-                      reason = 'JSON response did not report status UP'
-
-              last_summary = (
-                  f'HTTP {http_status}; Content-Type={json.dumps(content_type[:120])}; {reason}'
-              )
-              if redirect:
-                  last_summary += '; redirect=' + json.dumps(safe_redirect(redirect))
-              print(f'Attempt {attempt}: {last_summary}', flush=True)
-              remaining = deadline - time.monotonic()
-              if remaining > 0:
-                  time.sleep(min(10.0, remaining))
-
-          print(
-              f'::error::The API did not report HTTP 200 with JSON status UP within {timeout_seconds} seconds.',
-              flush=True,
-          )
-          print('Last response: ' + last_summary, flush=True)
-          raise SystemExit(1)
-          PY
+          echo "::error::$url did not return HTTP 200 with JSON status UP. Check Azure Log stream for startup errors."
+          exit 1
