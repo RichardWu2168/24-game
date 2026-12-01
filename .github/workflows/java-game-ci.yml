@@ -253,6 +253,9 @@ jobs:
 
       - name: Deploy the Java JAR
         uses: azure/webapps-deploy@v3
+        env:
+          # The action parses Azure CLI output when reusing the OIDC login.
+          AZURE_CORE_OUTPUT: json
         with:
           app-name: ${{ vars.AZURE_JAVA_WEBAPP_NAME }}
           package: java-release/math24-api.jar
