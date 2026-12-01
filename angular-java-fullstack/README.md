@@ -27,6 +27,10 @@ F1 configuration, exact CORS origins, Neon migrations, and the Java release
 workflow. Use it to configure replacement resources, release updates, or
 troubleshoot a deployment.
 
+## Architecture
+
+![Math 24 deployment architecture showing Angular on Vercel, Java on Azure App Service, and PostgreSQL on Neon](../screenshots/architecture.png)
+
 ## Toolchain
 
 | Component | Version or choice |

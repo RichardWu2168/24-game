@@ -11,6 +11,7 @@ The goal is to use all four number cards exactly once, combining them with addit
 - [Node.js Full-Stack Version](https://24-game-fullstack.vercel.app)
 - [.NET — Blazor WebAssembly on Vercel](https://blazor-wasm-beige.vercel.app)
 - [.NET — Blazor Interactive Server on Azure](https://twentyfourgame-web-adc8daghhthxb8ab.canadaeast-01.azurewebsites.net/)
+- [Angular + Java Version](https://24-game-seven.vercel.app)
 
 ## Screenshots
 
@@ -29,6 +30,10 @@ The goal is to use all four number cards exactly once, combining them with addit
 ### .NET Full-Stack Version (Blazor Interactive Server + ASP.NET Core)
 
 ![Math 24 Game — Blazor](screenshots/blazor.png)
+
+### Angular + Java Version
+
+![Math 24 Game — Angular](screenshots/angular.png)
 
 ## Game Rules
 
@@ -79,7 +84,7 @@ Both .NET frontends support mouse input and keyboard shortcuts. See the [Blazor 
 | Codex React + TypeScript Experiment | React, TypeScript, Vite | Live |
 | Node.js Full-Stack | React, TypeScript, Vite, Node.js, Express, Prisma, PostgreSQL | Live |
 | .NET Full-Stack | C#, .NET 10, Blazor WebAssembly and Interactive Server, ASP.NET Core Web API, EF Core 10, PostgreSQL | Live |
-| [Angular](angular-java-fullstack/README.md) | Java, PostgreSQL | Deployed on Vercel, Azure App Service, and Neon |
+| [Angular + Java Full-Stack](angular-java-fullstack/README.md) | Angular, TypeScript, Java 25, Spring Boot, PostgreSQL | Live |
 | .NET MAUI | C#, .NET MAUI | Planned |
 | WPF | C#, WPF | Planned |
 
@@ -358,6 +363,16 @@ The .NET implementation has a WebAssembly frontend on Vercel and an Interactive 
 - **Documentation:** [Local setup and deployment](dotnet-fullstack/README.md)
 
 GitHub Actions builds and deploys the three applications through their respective workflows, with path filters for each frontend. EF Core database migrations are managed separately. The [.NET README](dotnet-fullstack/README.md) includes local development, production configuration, and manual WebAssembly deployment instructions.
+
+### Angular + Java Full-Stack Deployment
+
+The Angular frontend runs on Vercel and forwards API requests to a Java 25 Spring Boot backend on Azure App Service. The backend stores game rounds and attempts in Neon PostgreSQL.
+
+- **Frontend:** [Math 24 Game — Angular](https://24-game-seven.vercel.app)
+- **Documentation:** [Local setup and architecture](angular-java-fullstack/README.md) · [Deployment guide](angular-java-fullstack/docs/deployment.md)
+- **Release:** [v1.4.0 release notes](https://github.com/RichardWu2168/24-game/releases/tag/v1.4.0)
+
+GitHub Actions tests the Java API. A manual release applies Flyway migrations to Neon, deploys the JAR to Azure, and verifies API and database health.
 
 ## License
 
