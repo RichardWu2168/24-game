@@ -79,7 +79,7 @@ Both .NET frontends support mouse input and keyboard shortcuts. See the [Blazor 
 | Codex React + TypeScript Experiment | React, TypeScript, Vite | Live |
 | Node.js Full-Stack | React, TypeScript, Vite, Node.js, Express, Prisma, PostgreSQL | Live |
 | .NET Full-Stack | C#, .NET 10, Blazor WebAssembly and Interactive Server, ASP.NET Core Web API, EF Core 10, PostgreSQL | Live |
-| Angular | Java, PostgreSQL | Planned |
+| [Angular](angular-java-fullstack/README.md) | Java, PostgreSQL | Deployed on Vercel, Azure App Service, and Neon |
 | .NET MAUI | C#, .NET MAUI | Planned |
 | WPF | C#, WPF | Planned |
 

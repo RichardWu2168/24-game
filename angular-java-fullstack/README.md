@@ -10,6 +10,10 @@ and continue to the next puzzle. The browser restores the current round, draft,
 and timer after refresh and retains pending actions for safe retry. Simple
 guest-session statistics appear alongside the game.
 
+**Production:** Vercel hosts Angular and forwards API requests to the Java
+backend on Azure App Service. The backend uses Neon PostgreSQL. The deployment
+completed successfully, and the API and database reported `UP`.
+
 The agreed product behavior is recorded in
 [design-decisions.md](docs/design-decisions.md).
 See [the Java game engine guide](docs/java-game-engine.md) for its public API,
@@ -20,8 +24,8 @@ See [the Angular gameplay guide](docs/angular-gameplay.md) for the screen,
 browser state, local API connection, and verification checklist.
 See [the deployment guide](docs/deployment.md) for Vercel API forwarding, Azure
 F1 configuration, exact CORS origins, Neon migrations, and the Java release
-workflow. These deployment files prepare the public release; cloud resources
-and account configuration are still separate setup steps.
+workflow. Use it to configure replacement resources, release updates, or
+troubleshoot a deployment.
 
 ## Toolchain
 
@@ -329,9 +333,8 @@ Deployment preparation passed **57 frontend tests**, **6 deployment-configuratio
 tests**, and **86 Java tests** (80 domain cases and 6 database-free CORS cases).
 The Angular production build passed. The new Java CI workflow verifies the
 release migration command on disposable PostgreSQL 18 before the full backend
-suite and a manual production deployment. That database-backed migration run and
-live hosting checks remain required; see the deployment guide's verification
-section for the workspace limitations.
+suite. For each production release, the deploy job runs the Neon migration and
+checks that the deployed API and database report `UP`.
 
 ## Official setup references
 

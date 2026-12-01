@@ -3,8 +3,8 @@
 This guide deploys the existing Angular browser application, Java 25 API, and
 PostgreSQL 18 schema. It uses a dedicated Java App Service application and a
 dedicated Neon project/database. The hosting target is $0 within the providers'
-free allowances. The files in this repository prepare the deployment; adding
-them does not create cloud resources or make the game live.
+free allowances. The production deployment is live. Use this guide to manage
+configuration, release updates, or recreate the hosting resources.
 
 ## Hosting layout
 
@@ -123,8 +123,8 @@ Production deliberately has `spring.flyway.enabled=false` and
 migration before the API can start successfully.
 
 The `database-migrations` Maven profile supplies the Flyway plugin and PostgreSQL
-support. The release workflow runs migrations against the direct connection,
-then validates them. It keeps Flyway's schema history; it does not paste SQL
+support. The release workflow runs Flyway `migrate` against the direct connection
+with validation enabled by the Maven profile. It keeps Flyway's schema history; it does not paste SQL
 outside Flyway or enable automatic schema changes during normal API startup.
 
 For a deliberate manual migration on Windows, provide these variables only in
@@ -325,6 +325,37 @@ replace its duration.
 
 ## Releases and recovery
 
+### Diagnose an Azure health check failure
+
+Open the Java App Service's default domain from Azure Overview and append
+`/actuator/health`. The workflow uses that same hostname, independently of
+Vercel's rewrite. Look for HTTP 200 and a JSON body containing `"status":"UP"`.
+
+* **HTTP 403 with Azure's “Web App - Unavailable” page.** Check the Java app's
+  Overview status, Quotas, and subscription status. If it is running and within
+  its quotas, check Networking for public network access and the main site's
+  access restrictions. The Azure deployment endpoint (SCM) and the app's public
+  endpoint have separate access controls. The production workflow checks the
+  app state and explicit public network disablement before applying migrations.
+  If Overview says **Running** but **Runtime status** says **Issues Detected**,
+  open that runtime status and check **Last error**, **Last error details**, and
+  **Last occurrence**. Those fields can identify a startup or platform issue
+  even when the management status is Running.
+* **Redirect to a sign-in page.** Check App Service Authentication for an Azure
+  sign-in requirement. The game handles guest authorization in Spring.
+* **HTTP 503 with JSON status DOWN, or startup errors.** Open App Service Log
+  stream and find the first Spring startup or database connection exception.
+  Verify the Java SE runtime, JAR startup configuration, and that the runtime
+  JDBC connection and the Flyway connection target the same Neon database.
+* **Direct health succeeds but Vercel API calls fail.** Compare the deployed
+  Vercel production value of `MATH24_API_ORIGIN` with the Azure Overview
+  hostname and check the exact Vercel origin in `MATH24_ALLOWED_ORIGINS`.
+
+See [Azure's 403 troubleshooting guide](https://learn.microsoft.com/en-us/troubleshoot/azure/app-service/error-403-web-app-stopped-message)
+and [App Service site status](https://learn.microsoft.com/en-us/azure/app-service/use-app-service-site-status-page).
+
+### Roll back a release
+
 Keep the last successful Java build artifact and Vercel deployment available.
 Redeploy that application version if a release fails. Before migrations that
 change existing data, take a Neon snapshot or a direct-connection `pg_dump`
@@ -336,7 +367,7 @@ Both CI workflows are scoped to this implementation. The older .NET backend
 workflow is scoped to its own files so Angular/Java-only changes do not redeploy
 the older application.
 
-## Preparation verification
+## Verification history
 
 The preparation changes were checked locally with 57 passing Angular cases,
 six deployment-configuration cases, and 86 passing Java cases (80 domain cases
@@ -344,12 +375,10 @@ and six database-free CORS cases). The Angular production build and Maven POM
 validation passed. The workflow and PowerShell syntax were checked, and the
 Azure destination preflight was exercised with mocked CLI responses.
 
-The new Flyway Maven command has not been executed against PostgreSQL in this
-workspace: no PostgreSQL/Docker service is available, and downloading its new
-plugin was blocked by the unavailable local Maven proxy. Java CI runs that exact
-migration command against disposable PostgreSQL 18 before running the full
-database-backed suite. Live Vercel/Azure/Neon behavior remains a separate release
-verification step; the preparation tests do not establish that the game is live.
+Java CI verifies the Flyway migration command against disposable PostgreSQL 18
+before running the database-backed suite. The production release subsequently
+passed the deployed API and database health check. Repeat the live gameplay
+checks above when changing the hosting configuration.
 
 ## Official references
 
